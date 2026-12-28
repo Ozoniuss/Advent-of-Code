@@ -1,11 +1,10 @@
-animations := "contest-review/animations"
-manim := justfile_directory() / ".venv/bin/manim"
+set windows-shell := ["powershell.exe", "-NoLogo", "-Command"]
 
 default:
     just --list
 
-render-all:
-    cd {{ animations }} && printf '%s\n' day*.py | sed 's/\.py$//' | xargs -P 4 -I {} just _render {}
+[parallel]
+render-all: day1 day2 day3 day4 day5 day6 day7
 
 day1: (_render "day01")
 day2: (_render "day02")
@@ -15,6 +14,6 @@ day5: (_render "day05")
 day6: (_render "day06")
 day7: (_render "day07")
 
+[working-directory: "contest-review/animations"]
 _render day:
-    mkdir -p contest-review/media/.cache/{{ day }}
-    cd {{ animations }} && {{ manim }} --media_dir ../media/.cache/{{ day }} -a {{ day }}.py
+    uv run manim --media_dir ../media/.cache/{{ day }} -a {{ day }}.py

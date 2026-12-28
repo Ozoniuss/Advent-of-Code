@@ -1,0 +1,9 @@
+[project]
+name = "aoc-animations"
+version = "0.1.0"
+requires-python = "==3.14.*"
+dependencies = ["manim==0.22.1"]
+
+[tool.uv]
+package = false
+python-preference = "only-managed"

@@ -13,4 +13,6 @@ All videos go to `contest-review/media/`. The scene class name is the file name:
 
 From the repo root, `just day2` renders that day. Always render at full quality, never a low-resolution draft.
 
-For a new day, add its `dayN` command to the `justfile`, next to the others.
+For a new day, add its `dayN` command to the `justfile`, next to the others, and to the `render-all` line.
+
+Python and packages are managed by uv: use `uv run` and `uv add` in this folder, not pip.
