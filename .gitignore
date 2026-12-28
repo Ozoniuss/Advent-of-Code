@@ -14,3 +14,9 @@ test/
 
 input.txt
 top_3.txt
+
+media/
+
+advent-of-code-*/**/*.txt
+
+__pycache__
