@@ -6,21 +6,20 @@ from manim import *
 from common import BACKGROUND, FONT, HIGHLIGHTS, MUTED, WEIGHT
 
 
-class Day01:
+class day_1(Scene):
     IDS = [
         57, 57, 55, 57, 76, 78, 57,
         45, 43, 78, 43, 76, 43, 78,
         57, 45, 57, 76, 43, 43, 76,
     ]
 
-    def build(self, chosen):
-        self.camera.background_color = BACKGROUND
-
+    def build_numbers(self):
         numbers = VGroup(
             *(Text(str(n), font=FONT, weight=WEIGHT, font_size=52, color=MUTED) for n in self.IDS)
         )
-        numbers.arrange_in_grid(rows=3, buff=(0.7, 0.7)).shift(DOWN * 0.7)
+        return numbers.arrange_in_grid(rows=3, buff=(0.7, 0.7)).shift(DOWN * 0.7)
 
+    def build_product(self, chosen):
         factors = [str(n) for n in chosen]
         product = Text(
             f"{' × '.join(factors)} = {prod(chosen)}",
@@ -38,7 +37,7 @@ class Day01:
             product[start:end].set_color(color)
             terms.append(product[written:end])
             written = end
-        return numbers, terms, product[written:]
+        return terms, product[written:]
 
     def highlight(self, numbers, value, color):
         return [
@@ -47,12 +46,10 @@ class Day01:
             if n == value
         ]
 
-
-class day_1_1_common(Day01, Scene):
-    def construct(self):
+    def show_common(self, numbers):
         counts = Counter(self.IDS)
         top = sorted(counts, key=lambda n: (counts[n], n), reverse=True)[:3]
-        numbers, terms, result = self.build(top)
+        terms, result = self.build_product(top)
 
         self.play(FadeIn(numbers), run_time=0.7)
         for value, term, color in zip(top, terms, HIGHLIGHTS):
@@ -62,15 +59,13 @@ class day_1_1_common(Day01, Scene):
         self.wait(0.9)
         self.play(Write(result), run_time=0.5)
         self.wait(0.8)
+        return [*terms, result]
 
-
-class day_1_2_rare(Day01, Scene):
-    def construct(self):
+    def show_rare(self, numbers):
         counts = Counter(self.IDS)
         bottom = sorted(counts, key=lambda n: (counts[n], -n))[:3]
-        numbers, terms, result = self.build(bottom)
+        terms, result = self.build_product(bottom)
 
-        self.play(FadeIn(numbers), run_time=0.3)
         self.play(
             *(
                 animation
@@ -82,3 +77,13 @@ class day_1_2_rare(Day01, Scene):
         self.wait(0.3)
         self.play(Write(VGroup(*terms, result), lag_ratio=0), run_time=0.4)
         self.wait(0.7)
+
+    def construct(self):
+        self.camera.background_color = BACKGROUND
+        numbers = self.build_numbers()
+        plain = numbers.copy()
+
+        product = self.show_common(numbers)
+        self.play(FadeOut(*product), Transform(numbers, plain), run_time=0.4)
+        self.wait(0.3)
+        self.show_rare(numbers)

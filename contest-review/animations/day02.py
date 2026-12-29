@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 from manim import *
 
-from common import BACKGROUND, FONT, HIGHLIGHTS, MUTED, RED_ARROW, WEIGHT
+from common import BACKGROUND, FONT, HIGHLIGHTS, MUTED, RAINBOW, RED_ARROW, WEIGHT
 
 
 class day_2(Scene):
@@ -13,8 +13,11 @@ class day_2(Scene):
     LOOKAHEAD = 5
     MARGIN = 1.2
     STRING_Y = -0.4
-    SCROLL_SPEED = 4 / 3  # 8 whole pixels per frame at 1440p30, for smoothness
-    SCROLL = 3.7
+    SCROLL_SPEED = 4  # 24 whole pixels per frame at 1440p30, for smoothness
+    REPEATS = 7
+    REPEAT_TIME = 0.6
+    LIGHT_TIME = 0.2
+    SCROLL = REPEATS * REPEAT_TIME + LIGHT_TIME
     SPEED_UP = 1
     SLOW_DOWN = 0.5
 
@@ -90,6 +93,36 @@ class day_2(Scene):
 
     def light(self, mobject, color):
         return mobject.animate.set_color(color).scale(1.2)
+
+    def show_first_repeat(self):
+        first = self.sequence[:len(self.COLORS)]
+        self.play(*(self.light(m, c) for m, c in zip(first, RAINBOW)), run_time=0.3)
+        self.wait(0.5)
+        self.play(*(self.unlight(m) for m in first), run_time=0.3)
+
+    def scroll_repeats(self, distance):
+        size = len(self.COLORS)
+        original = self.sequence.copy()
+
+        def update(sequence, t):
+            time = t * self.SCROLL
+            sequence.become(original)
+            for group in range(self.REPEATS):
+                since = time - group * self.REPEAT_TIME
+                lit = smooth(np.clip(since / self.LIGHT_TIME, 0, 1))
+                lit -= smooth(np.clip((since - self.REPEAT_TIME) / self.LIGHT_TIME, 0, 1))
+                if lit <= 0:
+                    continue
+                for letter, color in zip(sequence[group * size:(group + 1) * size], RAINBOW):
+                    letter.set_color(interpolate_color(WHITE, ManimColor(color), lit))
+                    letter.scale(1 + 0.2 * lit)
+            sequence.shift(LEFT * distance * self.scroll_progress(t))
+
+        self.play(
+            UpdateFromAlphaFunc(self.sequence, update),
+            run_time=self.SCROLL,
+            rate_func=linear,
+        )
 
     def advance(self, runners, move_time):
         sequence = self.sequence
@@ -180,13 +213,11 @@ class day_2(Scene):
         self.play(Write(visible), run_time=0.6)
         self.add(sequence)
         self.wait(0.4)
-        self.play(
-            sequence.animate.shift(LEFT * scrolled),
-            run_time=self.SCROLL,
-            rate_func=self.scroll_progress,
-        )
+        self.show_first_repeat()
+        self.wait(0.2)
+        self.scroll_repeats(scrolled)
         self.wait(0.1)
-        self.play(sequence.animate.shift(RIGHT * scrolled), run_time=0.5)
+        self.play(sequence.animate.shift(RIGHT * scrolled), run_time=0.15)
         self.wait(0.3)
 
         first = self.runner(self.PROGRAM, HIGHLIGHTS[0], LEFT)

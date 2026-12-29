@@ -8,8 +8,8 @@ You can read the files from previous days for inspiration.
 
 All videos go to `contest-review/media/`. The scene class name is the file name:
 
-- One clip for the day: `day_2`
-- Several clips: `day_1_1_common`, `day_1_2_rare` (an increasing number, then one word describing the clip)
+- Make one clip per day by default, named `day_2`. Add new parts of the explanation to that same clip; it gets cut in DaVinci Resolve if needed.
+- Only make several clips when asked to: `day_1_1_common`, `day_1_2_rare` (an increasing number, then one word describing the clip)
 
 From the repo root, `just day2` renders that day. Always render at full quality, never a low-resolution draft.
 

@@ -1,6 +1,6 @@
 from manim import *
 
-from common import BACKGROUND, FONT, HIGHLIGHTS, WEIGHT
+from common import BACKGROUND, FONT, HIGHLIGHTS, MUTED, WEIGHT
 
 
 class day_6(Scene):
@@ -97,8 +97,13 @@ class day_6(Scene):
         self.wait(0.4)
         rotated = ["".join(column) for column in zip(*reversed(self.GRID))]
         mirrored = [row[::-1] for row in self.GRID]
+        centers, others, drawn = [], [], []
         for grid, x in zip([self.GRID, rotated, mirrored], self.GRAPHS_X):
             nodes, wires = self.graph(grid, x)
+            middle = grid[1][1]
+            centers.append(nodes[middle])
+            others += [node for light, node in nodes.items() if light != middle]
+            drawn += [*nodes.values(), *(wire for connections in wires for wire in connections)]
             self.play(
                 *(TransformFromCopy(sources[c], node) for c, node in nodes.items()), run_time=0.5
             )
@@ -106,4 +111,13 @@ class day_6(Scene):
                 *(Create(wire) for connections in wires for wire in connections), run_time=0.15
             )
             self.wait(0.3)
+        self.wait(0.4)
+        up = UP * (self.GRID_PITCH - self.GRID_TOP)
+        self.play(FadeOut(lines), *(m.animate.shift(up) for m in drawn), run_time=0.6)
+        self.wait(0.2)
+        self.play(
+            *(center.animate.scale(1.5) for center in centers),
+            *(node.animate.set_color(MUTED) for node in others),
+            run_time=0.4,
+        )
         self.wait(1.2)

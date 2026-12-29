@@ -9,6 +9,7 @@ class day_4(Scene):
     TOO_SHORT = "grb"
     READABLE = "rgbrgbrgbr"
     READABLE_PROGRAM = "rgb"
+    EXTRA = 3
     LETTERS_X = -3.0
     BARCODE_Y = 0.8
     PROGRAM_Y = -1.1
@@ -22,8 +23,27 @@ class day_4(Scene):
         label.set_x(self.LETTERS_X, direction=RIGHT)
         return label, text[1:]
 
-    def fill(self, start, end, *others):
-        gaps = [n for n in range(start, end) if self.BARCODE[n] == "?"]
+    def new_program(self, pattern):
+        self.size = len(pattern)
+        total = len(self.barcode) + self.EXTRA
+        letters = (pattern * total)[:total]
+        label, self.program = self.row("instructions:", letters, self.PROGRAM_Y)
+        self.program.set_color(HIGHLIGHTS[0])
+        self.place_fade()
+        return label
+
+    def place_fade(self):
+        pitch = (self.program[self.size].get_x() - self.program[0].get_x()) / self.size
+        middle = self.program[len(self.barcode)].get_x()
+        fade = Rectangle(width=pitch * (self.EXTRA + 0.2), height=5, stroke_width=0)
+        fade.set_fill([BACKGROUND, BACKGROUND], opacity=[0, 1]).set_sheen_direction(RIGHT)
+        fade.move_to(RIGHT * (middle - pitch / 2) + UP * self.PROGRAM_Y, aligned_edge=LEFT)
+        self.remove(self.cover)
+        self.cover = fade.set_z_index(1)
+        self.add(self.cover)
+
+    def fill(self, *others):
+        gaps = [n for n, char in enumerate(self.BARCODE) if char == "?"]
         letters = [self.program[n].copy().shift(self.up) for n in gaps]
         self.play(
             *(FadeOut(self.barcode[n], run_time=0.3) for n in gaps),
@@ -34,11 +54,12 @@ class day_4(Scene):
         self.gaps += gaps
         self.filled += letters
 
-    def extend(self, size):
-        self.play(
-            TransformFromCopy(self.program[:size], self.program[size:], path_arc=PI / 3),
-            run_time=0.7,
-        )
+    def extend(self):
+        copies = []
+        for start in range(self.size, len(self.program), self.size):
+            copy = self.program[start : start + self.size]
+            copies.append(TransformFromCopy(self.program[: len(copy)], copy, path_arc=PI / 3))
+        self.play(*copies, run_time=0.7)
         self.wait(0.4)
 
     def erase(self):
@@ -63,10 +84,9 @@ class day_4(Scene):
     def construct(self):
         self.camera.background_color = BACKGROUND
 
-        size = len(self.PROGRAM)
-        repeated = self.PROGRAM * (len(self.BARCODE) // size)
         barcode_label, self.barcode = self.row("barcode:", self.BARCODE, self.BARCODE_Y)
-        program_label, self.program = self.row("instructions:", repeated, self.PROGRAM_Y)
+        self.cover = VMobject()
+        program_label = self.new_program(self.PROGRAM)
         self.gaps, self.filled = [], []
         self.up = UP * (self.BARCODE_Y - self.PROGRAM_Y)
 
@@ -77,49 +97,40 @@ class day_4(Scene):
 
         self.play(FadeIn(barcode_label, self.barcode), run_time=0.5)
         self.wait(0.5)
-        self.play(FadeIn(program_label), Write(self.program[:size]), run_time=0.6)
-        self.wait(0.5)
-        self.fill(0, size)
-        self.wait(0.6)
-        self.extend(size)
-        self.fill(size, len(self.BARCODE))
+        self.play(FadeIn(program_label), Write(self.program[: self.size]), run_time=0.6)
+        self.wait(0.4)
+        self.extend()
+        self.fill()
         self.wait(1)
 
         self.erase()
-        size = len(self.TOO_SHORT)
-        self.program = self.row("instructions:", self.TOO_SHORT * 2, self.PROGRAM_Y)[1]
-        self.program.set_color(HIGHLIGHTS[0])
-        self.play(Write(self.program[:size]), run_time=0.5)
+        self.new_program(self.TOO_SHORT)
+        self.play(Write(self.program[: self.size]), run_time=0.5)
         self.wait(0.3)
-        self.fill(0, size)
-        self.wait(0.3)
-        self.extend(size)
+        self.extend()
         wrong = next(
-            n for n, char in enumerate(self.TOO_SHORT * 2) if self.BARCODE[n] not in ("?", char)
+            n
+            for n, char in enumerate(self.BARCODE)
+            if char not in ("?", self.TOO_SHORT[n % self.size])
         )
-        self.fill(size, 2 * size, *self.mismatch(wrong))
+        self.fill(*self.mismatch(wrong))
         self.wait(1.2)
 
-        labels = [barcode_label, program_label]
-        old = [m for m in self.mobjects if m not in labels]
+        kept = [barcode_label, program_label, self.cover]
+        old = [m for m in self.mobjects if m not in kept]
         self.barcode = self.row("barcode:", self.READABLE, self.BARCODE_Y)[1]
-        self.program = self.row("instructions:", self.READABLE, self.PROGRAM_Y)[1]
-        self.program.set_color(HIGHLIGHTS[0])
+        self.barcode.set_z_index(2)
         self.play(FadeOut(*old), FadeIn(self.barcode), run_time=0.2)
         self.wait(0.5)
 
-        size = len(self.READABLE_PROGRAM)
-        self.play(Write(self.program[:size]), run_time=0.5)
+        self.new_program(self.READABLE_PROGRAM)
+        self.play(Write(self.program[: self.size]), run_time=0.5)
         self.wait(0.3)
-        for start in range(size, len(self.READABLE), size):
-            copy = self.program[start : start + size]
-            source = self.program[start - size : start - size + len(copy)]
-            self.play(TransformFromCopy(source, copy, path_arc=PI / 3), run_time=0.4)
-            self.wait(0.1)
-        self.wait(0.4)
+        self.extend()
+        matching = self.program[: len(self.barcode)]
         self.play(
             FadeOut(self.barcode),
-            TransformFromCopy(self.program, self.program.copy().shift(self.up)),
+            TransformFromCopy(matching, matching.copy().shift(self.up)),
             run_time=0.7,
         )
         self.wait(1)
