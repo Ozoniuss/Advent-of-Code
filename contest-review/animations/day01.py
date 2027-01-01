@@ -29,15 +29,12 @@ class day_1(Scene):
             color=WHITE,
         ).to_edge(UP, buff=0.9)
 
-        terms = []
-        written = 0
+        start = 0
         for factor, color in zip(factors, HIGHLIGHTS):
-            start = written + (1 if written else 0)
             end = start + len(factor)
             product[start:end].set_color(color)
-            terms.append(product[written:end])
-            written = end
-        return terms, product[written:]
+            start = end + 1  # skip the × sign
+        return product
 
     def highlight(self, numbers, value, color):
         return [
@@ -46,25 +43,33 @@ class day_1(Scene):
             if n == value
         ]
 
+    def place(self, numbers):
+        self.play(
+            LaggedStart(*(FadeIn(n, scale=0.5) for n in numbers), lag_ratio=0.25),
+            run_time=2,
+        )
+        self.wait(0.3)
+
+    def show_product(self, chosen):
+        product = self.build_product(chosen)
+        self.play(Write(product, lag_ratio=0), run_time=0.4)
+        return product
+
     def show_common(self, numbers):
         counts = Counter(self.IDS)
         top = sorted(counts, key=lambda n: (counts[n], n), reverse=True)[:3]
-        terms, result = self.build_product(top)
 
-        self.play(FadeIn(numbers), run_time=0.7)
-        for value, term, color in zip(top, terms, HIGHLIGHTS):
+        for value, color in zip(top, HIGHLIGHTS):
             self.play(*self.highlight(numbers, value, color), run_time=0.5)
-            self.play(Write(term), run_time=0.4)
             self.wait(0.1)
-        self.wait(0.9)
-        self.play(Write(result), run_time=0.5)
+        self.wait(0.2)
+        product = self.show_product(top)
         self.wait(0.8)
-        return [*terms, result]
+        return product
 
     def show_rare(self, numbers):
         counts = Counter(self.IDS)
         bottom = sorted(counts, key=lambda n: (counts[n], -n))[:3]
-        terms, result = self.build_product(bottom)
 
         self.play(
             *(
@@ -75,7 +80,7 @@ class day_1(Scene):
             run_time=0.5,
         )
         self.wait(0.3)
-        self.play(Write(VGroup(*terms, result), lag_ratio=0), run_time=0.4)
+        self.show_product(bottom)
         self.wait(0.7)
 
     def construct(self):
@@ -83,7 +88,8 @@ class day_1(Scene):
         numbers = self.build_numbers()
         plain = numbers.copy()
 
+        self.place(numbers)
         product = self.show_common(numbers)
-        self.play(FadeOut(*product), Transform(numbers, plain), run_time=0.4)
+        self.play(FadeOut(product), Transform(numbers, plain), run_time=0.4)
         self.wait(0.3)
         self.show_rare(numbers)

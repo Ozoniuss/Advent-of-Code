@@ -1,10 +1,25 @@
 from manim import *
 
-from common import BACKGROUND, FONT, HIGHLIGHTS, MUTED, WEIGHT
+from common import BACKGROUND, FONT, HIGHLIGHTS, MUTED, RED_ARROW, WEIGHT
 
 
 class day_9(Scene):
-    BOARD = [
+    SIDES = {"|": "UD", "-": "LR", "F": "DR", "7": "DL", "L": "UR", "J": "UL"}
+    STEPS = {"U": (-1, 0), "D": (1, 0), "L": (0, -1), "R": (0, 1)}
+    OPPOSITE = {"U": "D", "D": "U", "L": "R", "R": "L"}
+
+    RING = ["F-7", "|#|", "L-J"]
+    # Around the ring, clockwise. Each piece is in the middle of one group of 3.
+    AROUND = [(0, 0), (0, 1), (0, 2), (1, 2), (2, 2), (2, 1), (2, 0), (1, 0)]
+    # The small map: F (then J) sits here, and these pieces connect to F.
+    SPOT = (1, 0)
+    ABOVE = (0, 0)
+    F_CONNECTIONS = [
+        ((1, 1), "-"), ((1, 1), "7"), ((1, 1), "J"),
+        ((2, 0), "|"), ((2, 0), "L"), ((2, 0), "J"),
+    ]
+
+    INPUT = [
         "...#..",
         "......",
         "F...F.",
@@ -12,7 +27,15 @@ class day_9(Scene):
         "......",
         "...#..",
     ]
-    CIRCUIT = [
+    PARTIAL = [
+        "F-7#F7",
+        "L.....",
+        "F..JF.",
+        "L..7..",
+        "F.....",
+        "L-J#LJ",
+    ]
+    COMPLETE = [
         "F-7#F7",
         "L7|FJ|",
         "FJLJFJ",
@@ -20,235 +43,279 @@ class day_9(Scene):
         "FJ|L7|",
         "L-J#LJ",
     ]
-    SIDES = {"|": "UD", "-": "LR", "F": "DR", "7": "DL", "L": "UR", "J": "UL"}
-    DIRECTIONS = {"U": UP, "D": DOWN, "L": LEFT, "R": RIGHT}
-    STEPS = {"U": (-1, 0), "D": (1, 0), "L": (0, -1), "R": (0, 1)}
-    OPPOSITE = {"U": "D", "D": "U", "L": "R", "R": "L"}
-    DIRECTIONS = {"U": UP, "D": DOWN, "L": LEFT, "R": RIGHT}
+    ONE_BY_ONE = [(0, 0), (0, 2), (0, 1), (1, 0), (2, 3)]
+    # Gaps of the partial map, with every piece that fits there.
+    GAPS = [((3, 1), "-7J"), ((4, 4), "|F7")]
 
-    BASE = {"|": 2, "-": 3, "F": 5, "7": 7, "L": 11, "J": 13}
-    CELL = 0.95
-    BOARD_X = -1.9
+    SMALL = dict(size=3, cell=1.3, x=0)
+    BIG = dict(size=6, cell=0.95, x=-1.9)
     PIECES_X = 4.0
     PIECES_GAP = 1.4
-    RING = ["F-7", "|#|", "L-J"]
-    RING_CELL = 1.3
-    ARM_X = 1.0
-    ARM_Y = {"D": 0.8, "U": 0.73}
-    REPAIRED = HIGHLIGHTS[0]
-    MISSING = HIGHLIGHTS[2]
-    RESULT_Y = -2.5
-    LOOP = HIGHLIGHTS[1]
+    FILLED = HIGHLIGHTS[0]
+    LINE = HIGHLIGHTS[1]
+    LINE_OPACITY = 0.45
+    THIN = 12
+    THICK = 16
 
-    def cell(self, r, c):
-        middle = (len(self.BOARD) - 1) / 2
-        return RIGHT * (self.BOARD_X + (c - middle) * self.CELL) + UP * (middle - r) * self.CELL
+    # Lengths of the transitions, in frames.
+    QUICK = 4
+    SWAP = 6
+    LIGHT = 9
+    FADE = 12
+    MOVE = 15
+    DRAW = 21
 
-    def side(self, board, r, c, side):
-        dr, dc = self.STEPS[side]
-        r, c = r + dr, c + dc
-        if not (0 <= r < len(board) and 0 <= c < len(board[0])) or board[r][c] == "#":
-            return False
-        if board[r][c] == ".":
-            return None
-        return self.OPPOSITE[side] in self.SIDES[board[r][c]]
+    # Markers on the day 9 audio in Resolve, in frames from its first cut (02:04:57:00).
+    PIECES_AT = 35
+    RING_AT = 88
+    TRIPLES_AT = (123, 133, 143, 153, 163, 173, 183, 193)
+    TRIPLES_END = 207
+    RING_LINE_AT = 246
+    SMALL_MAP_AT = 301
+    CONNECTIONS_AT = (375, 384, 393, 402, 411, 420)
+    CONNECTIONS_END = 428
+    J_AT = 444
+    J_RED_AT = 485
+    J_WHITE_AT = 512
+    WALL_AT = 522
+    WALL_RED_AT = 534
+    WALL_END = 554  # back to the original colors, then on to the input
+    ONE_BY_ONE_AT = (615, 637, 659, 681, 703)
+    PARTIAL_AT = 728
+    PARTIAL_WHITE_AT = 772
+    # When each piece shows up in the first gap, then in the second.
+    GAP_PIECES_AT = ((812, 830, 848), (866, 884, 902))
+    GAPS_END = 923
+    COMPLETE_AT = 938
+    COMPLETE_WHITE_AT = 1004
+    PATH_AT = 1053
+    PATH_END = 1134
+    THICK_AT = 1185
+    END_AT = 1218
 
-    def fits(self, board, r, c):
-        return [
-            piece
-            for piece, sides in self.SIDES.items()
-            if all(self.side(board, r, c, s) in (None, s in sides) for s in self.STEPS)
-        ]
+    # Frames so far. Not self.time: it drifts when Manim reuses cached parts.
+    frame = 0
 
-    def repairs(self):
-        board = [list(row) for row in self.BOARD]
-        rounds = []
-        while True:
-            found = []
-            for r, row in enumerate(board):
-                for c, char in enumerate(row):
-                    if char == "." and len(fits := self.fits(board, r, c)) == 1:
-                        found.append((r, c, fits[0]))
-            if not found:
-                return rounds
-            for r, c, piece in found:
-                board[r][c] = piece
-            rounds.append(found)
+    def hold_to(self, frame):
+        frames = frame - self.frame
+        if frames < 0:
+            raise ValueError(f"The previous transition ends {-frames} frames after frame {frame}")
+        if frames:
+            # Manim rounds waits down to whole frames; the half frame keeps the count exact.
+            self.wait((frames + 0.5) / config.frame_rate, frozen_frame=True)
+            self.frame = frame
 
-    def char(self, char, center, color=WHITE):
+    def play_at(self, frame, frames, *animations):
+        self.hold_to(frame)
+        self.play(*animations, run_time=(frames - 0.5) / config.frame_rate)
+        self.frame += frames
+
+    def char(self, char, center, color=None):
+        if color is None:
+            color = MUTED if char in ".#" else WHITE
         text = Text("E" + char, font=FONT, weight=WEIGHT, font_size=56, color=color)
         mark = text[1]
         return mark.shift(RIGHT * (center[0] - mark.get_x()) + UP * (center[1] - text[0].get_y()))
 
-    def circuit(self):
-        cells = [(0, 0)]
-        side = "R"
-        while True:
+    def cell(self, grid, at):
+        middle = (grid["size"] - 1) / 2
+        r, c = at
+        return RIGHT * (grid["x"] + (c - middle) * grid["cell"]) + UP * (middle - r) * grid["cell"]
+
+    def draw_map(self, grid, rows):
+        return {
+            (r, c): self.char(char, self.cell(grid, (r, c)))
+            for r, row in enumerate(rows)
+            for c, char in enumerate(row)
+        }
+
+    def border(self, grid):
+        side = grid["size"] * grid["cell"] + 0.3
+        return Square(side, color=MUTED, stroke_width=4).set_x(grid["x"])
+
+    def swap(self, grid, marks, changes):
+        """Replace characters of a map: {cell: (character, color)}."""
+        animations = []
+        for at, (char, color) in changes.items():
+            new = self.char(char, self.cell(grid, at), color)
+            animations += [FadeOut(marks[at]), FadeIn(new)]
+            marks[at] = new
+        return animations
+
+    def tint(self, marks, color):
+        return [mark.animate.set_color(color) for mark in marks]
+
+    def loop(self, grid, rows):
+        """The line that follows the pieces around, starting at the top left F."""
+        cells, side = [(0, 0)], "R"
+        while len(cells) == 1 or cells[-1] != cells[0]:
+            r, c = cells[-1]
             dr, dc = self.STEPS[side]
-            r, c = cells[-1][0] + dr, cells[-1][1] + dc
-            if (r, c) == cells[0]:
-                break
+            r, c = r + dr, c + dc
             cells.append((r, c))
-            side = self.SIDES[self.CIRCUIT[r][c]].replace(self.OPPOSITE[side], "")
-        path = VMobject(color=self.LOOP, stroke_width=12, stroke_opacity=0.55)
-        path.set_points_as_corners([self.cell(*at) for at in [*cells, cells[0], cells[1]]])
-        path.joint_type = LineJointType.ROUND
-        return cells, path.set_z_index(-1)
+            side = self.SIDES[rows[r][c]].replace(self.OPPOSITE[side], "")
+        line = VMobject()
+        line.set_stroke(self.LINE, width=self.THIN, opacity=self.LINE_OPACITY)
+        line.set_points_as_corners([self.cell(grid, at) for at in [*cells, cells[1]]])
+        line.joint_type = LineJointType.ROUND
+        return line.set_z_index(-1)
 
-    def collect(self, number, place):
-        start = number.get_center()
-
-        def update(mark, alpha):
-            mark.move_to(start + (place - start) * alpha)
-            mark.set_fill(opacity=max(0, 1 - alpha / 0.65))
-
-        return UpdateFromAlphaFunc(number, update, run_time=0.6, rate_func=smooth)
-
-    def score_tiles(self, marks, tiles):
-        letters = {at: marks[at].copy() for at in tiles}
-        scores = {(r, c): self.BASE[t] * (1 + r + 1000 * c) for (r, c), t in tiles.items()}
-        numbers = {
-            at: Text(str(score), font=FONT, weight=WEIGHT, font_size=20, color=WHITE)
-            .move_to(self.cell(*at))
-            .set_z_index(2)
-            for at, score in scores.items()
+    def show_pieces(self):
+        spread = self.SMALL["cell"]
+        row = {
+            char: self.char(char, RIGHT * (n - 2.5) * spread) for n, char in enumerate(self.SIDES)
         }
-        place = RIGHT * self.PIECES_X + UP * self.RESULT_Y
-        result = Text(
-            str(sum(scores.values())), font=FONT, weight=WEIGHT, font_size=56, color=WHITE
-        ).move_to(place)
+        self.play_at(self.PIECES_AT, self.FADE, FadeIn(*row.values()))
 
-        self.play(
-            *(FadeOut(marks[at]) for at in tiles),
-            FadeIn(*numbers.values()),
-            run_time=0.7,
-            rate_func=linear,
+        self.hold_to(self.RING_AT)
+        ring = self.draw_map(self.SMALL, self.RING)
+        wall = ring.pop((1, 1))
+        moves = []
+        for (r, c), mark in ring.items():
+            place = mark.copy()
+            mark.become(row[self.RING[r][c]])
+            moves.append(Transform(mark, place))
+        self.remove(*row.values())
+        self.play_at(self.RING_AT, self.DRAW, *moves, FadeIn(wall))
+
+        lit = []
+        around = self.AROUND * 2
+        for n, frame in enumerate(self.TRIPLES_AT):
+            triple = around[n : n + 3]
+            self.play_at(
+                frame,
+                self.QUICK,
+                *(ring[at].animate.set_color(WHITE).scale(1 / 1.2) for at in lit if at not in triple),
+                *(ring[at].animate.set_color(self.FILLED).scale(1.2) for at in triple if at not in lit),
+            )
+            lit = triple
+        self.play_at(
+            self.TRIPLES_END - self.SWAP,
+            self.SWAP,
+            *(ring[at].animate.set_color(WHITE).scale(1 / 1.2) for at in lit),
         )
-        self.wait(0.7)
-        self.play(
-            *(self.collect(number, place) for number in numbers.values()),
-            FadeIn(*letters.values(), run_time=0.6),
-            Succession(Wait(0.3), FadeIn(result, run_time=0.4)),
+
+        line = self.loop(self.SMALL, self.RING)
+        self.play_at(self.RING_LINE_AT, 2 * self.DRAW, Create(line, rate_func=linear))
+        return ring, VGroup(wall, line)
+
+    def show_connections(self, ring, extras):
+        # The F of the ring becomes the F of the small map.
+        letter = ring.pop((0, 0))
+        marks = self.draw_map(self.SMALL, ["...", "F..", "..."])
+        place, marks[self.SPOT] = marks[self.SPOT], letter
+        dots = [mark for at, mark in marks.items() if at != self.SPOT]
+        border = self.border(self.SMALL)
+        self.play_at(
+            self.SMALL_MAP_AT,
+            self.MOVE,
+            FadeOut(extras, *ring.values()),
+            FadeIn(border, *dots),
+            Transform(letter, place),
         )
-        self.remove(*numbers.values())
-        marks.update(letters)
-        self.wait(1.2)
-        return result
 
-    def corner(self, char, center):
-        first, last = (self.DIRECTIONS[side] for side in self.SIDES[char])
-        bend = self.RING_CELL * 0.22
-        path = VMobject(color=self.LOOP, stroke_width=7)
-        path.set_cap_style(CapStyleType.ROUND)
-        path.start_new_path(center + first * self.ARM_Y[self.SIDES[char][0]])
-        path.add_line_to(center + first * bend)
-        path.add_quadratic_bezier_curve_to(center, center + last * bend)
-        path.add_line_to(center + last * self.ARM_X)
-        return path
-
-    def explain_pieces(self, available):
-        shown = {
-            char: self.char(char, RIGHT * (n - 2.5) * self.RING_CELL)
-            for n, char in enumerate(self.SIDES)
-        }
-        self.play(FadeIn(*shown.values()), run_time=0.5)
-        self.wait(0.8)
-
-        ring, shapes, moves = [], [], []
-        for r, row in enumerate(self.RING):
-            for c, char in enumerate(row):
-                center = (RIGHT * (c - 1) + UP * (1 - r)) * self.RING_CELL
-                if char == "#":
-                    wall = self.char(char, center, MUTED)
-                    continue
-                letter = shown[char].copy()
-                ring.append((char, letter))
-                if char in "F7LJ":
-                    shapes.append(self.corner(char, center))
-                moves.append(letter.animate.move_to(self.char(char, center)))
-        letters = [letter for _, letter in ring]
-        corners = [letter for char, letter in ring if char in "F7LJ"]
-        self.remove(*shown.values())
-        self.play(*moves, FadeIn(wall), run_time=1)
-        self.wait(0.7)
-
-        self.play(FadeOut(*corners), FadeIn(*shapes), run_time=0.6)
-        self.wait(1)
-        self.play(FadeOut(*shapes), FadeIn(*corners), run_time=0.6)
-        self.wait(0.4)
-
-        edges = Square(3 * self.RING_CELL + 0.3, color=WHITE, stroke_width=6)
-        self.play(Create(edges), run_time=0.8)
-        self.play(*(m.animate.set_color(self.REPAIRED).scale(1.2) for m in corners), run_time=0.4)
-        self.wait(1)
-
-        self.play(
-            FadeOut(edges, wall, run_time=0.4),
-            *(Transform(letter, available[char].copy()) for char, letter in ring),
-            run_time=1,
+        last = None
+        for frame, (at, char) in zip(self.CONNECTIONS_AT, self.F_CONNECTIONS):
+            changes = {at: (char, self.FILLED)}
+            if last not in (None, at):
+                changes[last] = (".", None)
+            self.play_at(frame, self.QUICK, *self.swap(self.SMALL, marks, changes))
+            last = at
+        self.play_at(
+            self.CONNECTIONS_END, self.SWAP, *self.swap(self.SMALL, marks, {last: (".", None)})
         )
-        self.remove(*letters)
-        self.add(*available.values())
+        return marks, border
+
+    def show_blocked(self, marks, border):
+        edge = Line(
+            border.get_corner(DL), border.get_corner(UL), color=WHITE, stroke_width=10
+        )
+        changes = {self.SPOT: ("J", None)}
+        self.play_at(
+            self.J_AT, self.LIGHT, *self.swap(self.SMALL, marks, changes), Create(edge)
+        )
+        letter = marks[self.SPOT]
+        self.play_at(self.J_RED_AT, self.LIGHT, *self.tint([letter, edge], RED_ARROW))
+        self.play_at(self.J_WHITE_AT, self.LIGHT, FadeOut(edge), *self.tint([letter], WHITE))
+
+        changes = {self.ABOVE: ("#", None)}
+        self.play_at(self.WALL_AT, self.LIGHT, *self.swap(self.SMALL, marks, changes))
+        wall = marks[self.ABOVE]
+        self.play_at(self.WALL_RED_AT, self.LIGHT, *self.tint([letter, wall], RED_ARROW))
+        self.play_at(
+            self.WALL_END, self.SWAP, *self.tint([letter], WHITE), *self.tint([wall], MUTED)
+        )
+
+    def fill(self, frame, frames, marks, pieces, cells):
+        """Bring pieces from the list on the right into the map."""
+        moves = []
+        for r, c in cells:
+            char = self.PARTIAL[r][c]
+            piece = pieces[char].copy().set_z_index(1)
+            target = self.char(char, self.cell(self.BIG, (r, c)), self.FILLED).set_z_index(1)
+            moves += [FadeOut(marks[r, c]), Transform(piece, target)]
+            marks[r, c] = piece
+        self.play_at(frame, frames, *moves)
+
+    def show_partial(self, small, border):
+        marks = self.draw_map(self.BIG, self.INPUT)
+        pieces = {}
+        for n, char in enumerate(self.SIDES):
+            row, column = divmod(n, 2)
+            x = self.PIECES_X + (column - 0.5) * self.PIECES_GAP
+            pieces[char] = self.char(char, RIGHT * x + UP * (1 - row) * self.PIECES_GAP)
+        self.play_at(
+            self.frame,
+            self.DRAW,
+            FadeOut(*small.values()),
+            Transform(border, self.border(self.BIG)),
+            FadeIn(*marks.values(), *pieces.values()),
+        )
+
+        for frame, at in zip(self.ONE_BY_ONE_AT, self.ONE_BY_ONE):
+            self.fill(frame, self.MOVE, marks, pieces, [at])
+        filled = [at for at in marks if self.cell_differs(at, self.INPUT, self.PARTIAL)]
+        rest = [at for at in filled if at not in self.ONE_BY_ONE]
+        self.fill(self.PARTIAL_AT, self.DRAW, marks, pieces, rest)
+        self.play_at(
+            self.PARTIAL_WHITE_AT, self.LIGHT, *self.tint([marks[at] for at in filled], WHITE)
+        )
+        return marks
+
+    def cell_differs(self, at, before, after):
+        r, c = at
+        return before[r][c] != after[r][c]
+
+    def show_gaps(self, marks):
+        last = None
+        for (at, chars), frames in zip(self.GAPS, self.GAP_PIECES_AT):
+            for frame, char in zip(frames, chars):
+                changes = {at: (char, self.FILLED)}
+                if last not in (None, at):
+                    changes[last] = (".", None)
+                self.play_at(frame, self.SWAP, *self.swap(self.BIG, marks, changes))
+                last = at
+        self.play_at(
+            self.GAPS_END, self.LIGHT, *self.swap(self.BIG, marks, {last: (".", None)})
+        )
+
+    def show_complete(self, marks):
+        gaps = [at for at in marks if self.cell_differs(at, self.PARTIAL, self.COMPLETE)]
+        changes = {(r, c): (self.COMPLETE[r][c], self.FILLED) for r, c in gaps}
+        self.play_at(self.COMPLETE_AT, self.DRAW, *self.swap(self.BIG, marks, changes))
+        self.play_at(
+            self.COMPLETE_WHITE_AT, self.LIGHT, *self.tint([marks[at] for at in gaps], WHITE)
+        )
+        line = self.loop(self.BIG, self.COMPLETE)
+        self.play_at(self.PATH_AT, self.PATH_END - self.PATH_AT, Create(line, rate_func=linear))
+        self.play_at(self.THICK_AT, self.FADE, line.animate.set_stroke(width=self.THICK))
 
     def construct(self):
         self.camera.background_color = BACKGROUND
-
-        marks = {}
-        for r, row in enumerate(self.BOARD):
-            for c, char in enumerate(row):
-                color = MUTED if char in ".#" else WHITE
-                marks[r, c] = self.char(char, self.cell(r, c), color)
-        available = {}
-        for n, char in enumerate(self.SIDES):
-            row, column = divmod(n, 2)
-            center = RIGHT * (self.PIECES_X + (column - 0.5) * self.PIECES_GAP)
-            available[char] = self.char(char, center + UP * (1 - row) * self.PIECES_GAP)
-
-        self.explain_pieces(available)
-        self.play(FadeIn(*marks.values()), run_time=0.5)
-        self.wait(0.5)
-
-        rounds = self.repairs()
-        for found in rounds:
-            moves = []
-            for r, c, char in found:
-                moving = available[char].copy().set_color(self.REPAIRED).set_z_index(1)
-                moves.append(moving.animate.move_to(self.char(char, self.cell(r, c))))
-                moves.append(FadeOut(marks[r, c]))
-                marks[r, c] = moving
-            self.play(*moves, run_time=1)
-            self.wait(1)
-
-        tiles = {
-            (r, c): char
-            for r, row in enumerate(self.BOARD)
-            for c, char in enumerate(row)
-            if char in self.SIDES
-        }
-        tiles |= {(r, c): char for found in rounds for r, c, char in found}
-        self.play(*(marks[at].animate.set_color(WHITE) for at in tiles), run_time=0.4)
-        self.wait(0.3)
-        result = self.score_tiles(marks, tiles)
-
-        repaired = {(r, c) for found in rounds for r, c, _ in found}
-        missing = [
-            (r, c)
-            for r, row in enumerate(self.BOARD)
-            for c, char in enumerate(row)
-            if char == "." and (r, c) not in repaired
-        ]
-        fades = [FadeOut(result), *(FadeOut(marks[at]) for at in missing)]
-        for r, c in missing:
-            marks[r, c] = self.char(self.CIRCUIT[r][c], self.cell(r, c), self.MISSING)
-            fades.append(FadeIn(marks[r, c]))
-        self.play(*fades, run_time=0.5)
-        self.wait(0.6)
-
-        cells, path = self.circuit()
-        self.play(*(marks[at].animate.set_color(WHITE) for at in cells), run_time=0.4)
-        self.wait(0.3)
-        self.play(Create(path), run_time=1.8, rate_func=linear)
-        self.wait(0.6)
-        self.play(FadeOut(path), run_time=0.3)
-        self.wait(0.3)
-        self.score_tiles(marks, {(r, c): self.CIRCUIT[r][c] for r, c in cells})
+        ring, extras = self.show_pieces()
+        small, border = self.show_connections(ring, extras)
+        self.show_blocked(small, border)
+        marks = self.show_partial(small, border)
+        self.show_gaps(marks)
+        self.show_complete(marks)
+        self.hold_to(self.END_AT)

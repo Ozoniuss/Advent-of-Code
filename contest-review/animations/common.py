@@ -1,8 +1,6 @@
 # Shared look for every day. One file per day: dayNN.py.
 # The scene name is the video name: day_2, or day_1_1_common, day_1_2_rare for several clips.
-# 2-10s each, 1440p at 30fps (manim.cfg).
-# Part 1: highlight step by step, pause before the result.
-# Part 2: all highlights at once, then the whole product.
+# 1440p at 30fps (manim.cfg).
 
 from manim import NORMAL
 

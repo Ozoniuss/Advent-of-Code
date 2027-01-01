@@ -46,11 +46,11 @@ class day_3(Scene):
         text = Text(f"total: {self.value}", font=FONT, weight=WEIGHT, font_size=60, color=color)
         return text.align_to(self.label, LEFT).align_to(self.label, UP)[6:]
 
-    def count(self, corners, color, hold):
-        outline = Polygon(*(self.cell(*p) for p in corners), color=color, stroke_width=8)
+    def highlight(self, corners, color):
+        marks = [self.marks[p] for p in corners]
+        outline = Polygon(*(m.get_center() for m in marks), color=color, stroke_width=8)
         outline.set_z_index(-1)
         fill = outline.copy().set_stroke(width=0).set_fill(color, opacity=0.12).set_z_index(-2)
-        marks = [self.marks[p] for p in corners]
 
         self.play(
             *(m.animate.set_color(color).scale(1.2) for m in marks),
@@ -58,13 +58,17 @@ class day_3(Scene):
             FadeIn(fill),
             run_time=0.3,
         )
+        return VGroup(fill, outline), marks
+
+    def count(self, corners, color, hold):
+        square = self.highlight(corners, color)
         self.value += 1
         self.remove(self.total, *self.total)
         self.total = self.digit(color)
         self.add(self.total)
         self.play(self.total.animate(rate_func=there_and_back).scale(1.3), run_time=0.2)
         self.wait(hold)
-        return VGroup(fill, outline), marks
+        return square
 
     def clear_square(self, outline, marks):
         self.play(
@@ -72,6 +76,16 @@ class day_3(Scene):
             *(m.animate.set_color(WHITE).scale(1 / 1.2) for m in marks),
             self.total.animate.set_color(WHITE),
             run_time=0.1,
+        )
+
+    def erase_square(self, square, marks, *others):
+        fill, outline = square
+        self.play(
+            Uncreate(outline),  # back along the path it was drawn
+            FadeOut(fill),
+            *(m.animate.set_color(WHITE).scale(1 / 1.2) for m in marks),
+            *others,
+            run_time=0.5,
         )
 
     def construct(self):
@@ -92,9 +106,25 @@ class day_3(Scene):
 
         self.play(FadeIn(*self.marks.values(), self.label, self.total), run_time=0.6)
         self.wait(0.3)
-        for corners in straight:
+        *small, biggest = straight
+        for corners in small:
             self.clear_square(*self.count(corners, HIGHLIGHTS[0], hold=0.2))
+        square = self.count(biggest, HIGHLIGHTS[0], hold=0.2)
+        self.erase_square(*square, self.total.animate.set_color(WHITE))
 
         self.wait(0.8)
         for corners in tilted:
-            self.count(corners, HIGHLIGHTS[2], hold=1)
+            square = self.count(corners, HIGHLIGHTS[2], hold=1)
+            self.erase_square(*square, self.total.animate.set_color(WHITE))
+
+        self.wait(0.3)
+        self.play(
+            VGroup(*self.marks.values()).animate.shift(LEFT * self.GRID_X),
+            FadeOut(self.label, self.total),
+            run_time=0.6,
+        )
+        self.wait(0.2)
+        square = self.highlight(biggest, HIGHLIGHTS[0])
+        self.wait(1)
+        self.erase_square(*square)
+        self.wait(0.5)

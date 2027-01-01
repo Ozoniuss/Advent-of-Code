@@ -1,29 +1,33 @@
 from manim import *
 
-from common import BACKGROUND, FONT, HIGHLIGHTS, WEIGHT
+from common import BACKGROUND, FONT, HIGHLIGHTS, MUTED, RED_ARROW, WEIGHT
 
 
 class day_5(Scene):
     BUTTONS = ["9", "*9", "/2", "1->9", "oct", "bksp"]
-    PRESSES = ["9", "*9", "1->9", "/2", "oct", "bksp", "9"]
-    PART_1 = [["9", "oct", "bksp"], ["9", "/2", "9"], ["9", "*9", "1->9"]]
-    PART_2 = ["9", "oct", "9", "/2", "*9", "1->9"]
+    PRESSES = ["9", "*9", "1->9", "/2", "oct", "bksp"]
+    # Three buttons each, all with a different result.
+    EXAMPLES = [
+        ["9", "oct", "bksp"],
+        ["9", "/2", "9"],
+        ["9", "*9", "1->9"],
+        ["9", "9", "oct"],
+        ["9", "/2", "*9"],
+        ["9", "*9", "oct"],
+        ["9", "oct", "9"],
+    ]
+    # The last button takes the number over the limit.
+    TOO_BIG = ["9", "oct", "9", "*9", "9"]
+    LIMIT = 10000
+    LIST_SIZE = 50
     NUMBER_X = 3.0
     BASELINE = -0.37
     COLUMNS = [-5.1, -2.4]
     ROW_GAP = 1.4
-    HIGHLIGHT_TIME = 0.3
-    HIGHLIGHT_HOLD = 0.7
-    CHANGE_TIME = 0.5
-    SETTLE_HOLD = 0.5
-    CALCULATOR_SCALE = 0.85
-    COLON_X = 0.0
-    PER_LINE = 3
-    LINE_GAP = 0.9
-    QUICK_LIGHT = 0.1
-    QUICK_CHANGE = 0.25
-    QUICK_HOLD = 0.1
-    SEQUENCE_PAUSE = 0.7
+    HIGHLIGHT_TIME = 0.2
+    HIGHLIGHT_HOLD = 0.4
+    CHANGE_TIME = 0.3
+    SETTLE_HOLD = 0.25
     COLORS = {
         "digit": "#818cf8",
         "*": "#fb923c",
@@ -79,15 +83,6 @@ class day_5(Scene):
         self.highlight(token, color, number.animate.set_color(color).scale(1.2))
         self.swap(number, new, token)
 
-    def append_digit(self, number, new, token, color):
-        self.highlight(token, color)
-        self.play(
-            *(old.animate.move_to(target) for old, target in zip(number, new)),
-            TransformFromCopy(token[1], new[-1], path_arc=0.5 * PI),
-            self.unlight(token),
-            run_time=0.8,
-        )
-
     def calculate(self, number, new, token, color, value, button):
         before, after = ("base_8(", ")") if button == "oct" else ("", button)
         expression = self.display(f"{before}{value}{after}", color)
@@ -134,8 +129,6 @@ class day_5(Scene):
             self.erase_last(number, new, token, color)
         elif "->" in button:
             self.replace_digits(number, new, token, color, value, button)
-        elif button.isdigit() and value:
-            self.append_digit(number, new, token, color)
         elif button.isdigit():
             self.replace_zero(number, new, token, color)
         else:
@@ -159,42 +152,71 @@ class day_5(Scene):
         line = Text(content, font=FONT, weight=WEIGHT, font_size=48, color=WHITE)
         return dict(zip(self.BUTTONS, self.split(line, self.BUTTONS)))
 
-    def method_line(self, value, buttons, y):
-        content = f"{value}: " + " ".join(f"[{b}]" for b in buttons)
-        line = Text(content, font=FONT, weight=WEIGHT, font_size=44, color=WHITE)
-        colon = len(str(value))
-        line.shift(RIGHT * (self.COLON_X - line[colon].get_x()) + UP * (y - line[colon + 1].get_y()))
-        return line[:colon], line[colon], self.split(line[colon + 1 :], buttons)
-
-    def build_method(self, buttons, tokens, y, *animations, run_time=0.3):
-        slots = []
-        for n in range(0, len(buttons), self.PER_LINE):
-            line_y = y - n // self.PER_LINE * self.LINE_GAP
-            slots += self.method_line(0, buttons[n : n + self.PER_LINE], line_y)[2]
-        number, colon, _ = self.method_line(0, buttons[:1], y)
-        self.play(FadeIn(number, colon), *animations, run_time=run_time)
-        self.wait(0.2)
-
+    def list_line(self, buttons):
         value = 0
-        for button, slot in zip(buttons, slots):
-            token = tokens[button]
+        for button in buttons:
             value = self.result(value, button)
-            new = self.method_line(value, buttons[:1], y)[0]
-            self.play(
-                token.animate.set_color(self.color(button)).scale(1.2),
-                run_time=self.QUICK_LIGHT,
-            )
-            self.play(
-                TransformFromCopy(token, slot),
-                token.animate.set_color(WHITE).scale(1 / 1.2),
-                FadeOut(number),
-                FadeIn(new),
-                run_time=self.QUICK_CHANGE,
-            )
-            self.wait(self.QUICK_HOLD)
-            number = new
-        self.wait(self.SEQUENCE_PAUSE)
-        return VGroup(number, colon, *slots)
+        content = " ".join(f"[{b}]" for b in buttons) + f" = {value}"
+        line = Text(content, font=FONT, weight=WEIGHT, font_size=self.LIST_SIZE, color=WHITE)
+        line.shift(LEFT * line.get_x() + DOWN * line[0].get_y())
+        end = len(line) - len(str(value))
+        line[end - 1].set_color(MUTED)
+        return self.split(line, buttons), line[end - 1], line[end:], value
+
+    def sweep_in(self, letters, run_time):
+        length = 5  # how many letters are fading in at any time
+        total = len(letters) + length
+
+        def update(_, alpha):
+            for n, letter in enumerate(letters):
+                letter.set_opacity(smooth(np.clip((alpha * total - n) / length, 0, 1)))
+
+        self.play(UpdateFromAlphaFunc(letters, update, rate_func=linear), run_time=run_time)
+
+    def show_examples(self):
+        for buttons in self.EXAMPLES:
+            tokens, equals, number, _ = self.list_line(buttons)
+            letters = VGroup(*(letter for token in tokens for letter in token), equals, *number)
+            self.sweep_in(letters, run_time=0.35)
+            self.wait(0.35)
+            self.play(FadeOut(letters), run_time=0.1)
+
+    def change_list(self, old, buttons, *animations):
+        # Moves what stays to its new place, so the list is always centered.
+        new = self.list_line(buttons)
+        tokens, equals, number, _ = new
+        if old:
+            old_tokens, old_equals, old_number, _ = old
+            shift = equals.get_center() - old_equals.get_center()
+            animations = [
+                *(token.animate.move_to(target) for token, target in zip(old_tokens, tokens)),
+                old_equals.animate.move_to(equals),
+                FadeOut(old_number, shift=shift),
+                *animations,
+            ]
+            appearing = tokens[len(old_tokens) :]
+        else:
+            appearing = [*tokens, equals]
+        self.play(FadeIn(*appearing, number), *animations, run_time=0.25)
+        self.clear()
+        self.add(*tokens, equals, number)
+        return new
+
+    def show_limit(self):
+        shown = None
+        for count in range(1, len(self.TOO_BIG) + 1):
+            shown = self.change_list(shown, self.TOO_BIG[:count])
+            self.wait(0.6)
+        tokens, _, number, value = shown
+        assert value > self.LIMIT
+
+        self.play(
+            *(m.animate.set_color(RED_ARROW).scale(1.2) for m in (tokens[-1], number)),
+            run_time=0.3,
+        )
+        self.wait(1.3)
+        self.change_list(shown, self.TOO_BIG[:-1], FadeOut(tokens[-1], scale=0.3))
+        self.wait(2.5)
 
     def construct(self):
         self.camera.background_color = BACKGROUND
@@ -210,26 +232,21 @@ class day_5(Scene):
             moves.append(
                 token.animate.move_to([self.COLUMNS[column], (1 - row) * self.ROW_GAP, 0])
             )
-        self.play(*moves, FadeIn(number), run_time=0.7)
-        self.wait(0.5)
+        self.play(*moves, run_time=0.7)
+        self.wait(0.2)
+        self.play(FadeIn(number), run_time=0.3)
+        self.wait(0.1)
+        self.play(number.animate.scale(1.4), run_time=0.3)
+        self.wait(0.3)
+        self.play(number.animate.scale(1 / 1.4), run_time=0.3)
+        self.wait(0.4)
 
         for button in self.PRESSES:
             number, value = self.press(number, value, button, tokens[button])
         self.wait(1)
 
-        calculator = VGroup(*tokens.values())
-        shrink = calculator.animate.scale(self.CALCULATOR_SCALE, about_edge=LEFT)
-        gap = self.ROW_GAP * self.CALCULATOR_SCALE
-        methods = []
-        for n, buttons in enumerate(self.PART_1):
-            animations = [] if n else [shrink, FadeOut(number)]
-            methods.append(
-                self.build_method(
-                    buttons, tokens, (1 - n) * gap, *animations, run_time=0.3 if n else 0.6
-                )
-            )
-        self.wait(0.5)
-
-        self.play(FadeOut(*methods), run_time=0.3)
-        self.build_method(self.PART_2, tokens, self.LINE_GAP / 2)
-        self.wait(0.8)
+        self.play(FadeOut(number, *tokens.values()), run_time=0.3)
+        self.wait(0.1)
+        self.show_examples()
+        self.wait(0.2)
+        self.show_limit()

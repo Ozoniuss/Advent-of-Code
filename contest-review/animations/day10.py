@@ -6,20 +6,18 @@ from common import BACKGROUND, FONT, HIGHLIGHTS, MUTED, RED_ARROW, WEIGHT
 class day_10(Scene):
     REGION = [
         "###################",
-        "#@#...#@....#@....#",
-        "#.#.#.#.###.#.#####",
-        "#...#.#.#.#.#.#...#",
-        "#.#####.#.#.#.#.#.#",
-        "#....S#...#S#...#S#",
+        "#@....#@#...#@....#",
+        "#.###.#.#.#.#.#####",
+        "#.#.#.#...#.#.#...#",
+        "#.#.#.#.#####.#.#.#",
+        "#...#S#....S#...#S#",
         "###################",
     ]
-    ROUTES = ["DDDDRRRR", "RRRRDDDD", "DDDDRRUURRDD"]
+    ROUTES = ["RRRRDDDD", "DDDDRRRR", "DDDDRRUURRDD"]
     STEPS = {"U": (-1, 0), "D": (1, 0), "L": (0, -1), "R": (0, 1)}
     ANGLES = {"U": 0, "L": PI / 2, "D": PI, "R": -PI / 2}
     TOGETHER = "RRRRDLLLLDDDDRRUURRDD"
-    SLOW_STEPS = 3
-    DEMO = "DU"
-    MIDDLE = range(6, 13)
+    FIRST = range(7)
 
     CELL = 0.48
     FONT_SIZE = 36
@@ -32,9 +30,52 @@ class day_10(Scene):
     LIST_X = 2.95
     LIST_GAP = 0.96
     LETTER_GAP = 0.29
-    STEP_TIME = 0.08
     TOTAL_Y = -2.75
     RAMP = 0.12
+
+    # Lengths of the transitions, in frames.
+    PRESS = 4
+    COLOR = 9
+    FADE = 12
+    STEP = 10
+    CONNECTED_STEP = 15
+    COUNT = 18
+    MOVE = 24
+
+    # Markers on the day 10 audio in Resolve, in frames from its first cut (02:06:12:15).
+    MAP_AT = 24
+    YELLOW_AT = 89
+    # Every valid move from the start, each followed by the way back.
+    MOVES_AT = ((136, "R"), (162, "L"), (188, "D"), (214, "U"))
+    BLOCKED_AT = 243
+    BLOCKED_END = 267
+    ALL_MAPS_AT = 279
+    # Robot by robot: when its shortest path starts and ends.
+    PATHS_AT = ((362, 392), (397, 427), (433, 459))
+    TOTAL_AT = 460
+    BACK_AT = 509
+    # The first key presses of TOGETHER, one by one, to show that all robots move at once.
+    CONNECTED_AT = (556, 575, 594, 613, 632)
+    FINAL_PATH_AT = 666
+    FINAL_PATH_END = 784
+    END_AT = 813
+
+    # Frames so far. Not self.time: it drifts when Manim reuses cached parts.
+    frame = 0
+
+    def hold_to(self, frame):
+        frames = frame - self.frame
+        if frames < 0:
+            raise ValueError(f"The previous transition ends {-frames} frames after frame {frame}")
+        if frames:
+            # Manim rounds waits down to whole frames; the half frame keeps the count exact.
+            self.wait((frames + 0.5) / config.frame_rate, frozen_frame=True)
+            self.frame = frame
+
+    def play_at(self, frame, frames, *animations):
+        self.hold_to(frame)
+        self.play(*animations, run_time=(frames - 0.5) / config.frame_rate)
+        self.frame += frames
 
     def cell(self, r, c):
         middle_r = (len(self.REGION) - 1) / 2
@@ -67,23 +108,46 @@ class day_10(Scene):
         ).set_fill(BACKGROUND, opacity=1)
         return VGroup(cap, self.arrow(direction, 0.65, WHITE).move_to(cap))
 
-    def press(self, direction, blocked=False):
-        key, robot = self.keys[direction], self.robots[1]
-        cap, arrow = key
-        color = RED_ARROW if blocked else HIGHLIGHTS[1]
-        self.play(
+    def press(self, frame, direction):
+        robot = self.robots[0]
+        self.play_at(frame, self.PRESS, *self.push(direction, HIGHLIGHTS[0]))
+        self.play_at(self.frame, self.STEP, robot.animate.shift(self.zoomed_step(direction)))
+        self.play_at(self.frame, self.PRESS, Restore(self.keys[direction]))
+
+    def push(self, direction, color):
+        cap, arrow = self.keys[direction]
+        return [
             cap.animate.scale(0.9).set_stroke(color).set_fill(color),
             arrow.animate.scale(0.9).set_fill(BACKGROUND),
-            run_time=0.12,
-        )
+        ]
+
+    def zoomed_step(self, direction):
         dr, dc = self.STEPS[direction]
-        step = (RIGHT * dc + DOWN * dr) * self.CELL * self.ZOOM
-        if blocked:
-            nudge = robot.animate(run_time=0.35, rate_func=there_and_back)
-            self.play(nudge.shift(step * 0.15))
-        else:
-            self.play(robot.animate(run_time=0.35).shift(step))
-        self.play(Restore(key), run_time=0.15)
+        return (RIGHT * dc + DOWN * dr) * self.CELL * self.ZOOM
+
+    def blocked(self, direction):
+        robot = self.robots[0]
+        r, c = self.starts[0]
+        dr, dc = self.STEPS[direction]
+        wall = self.marks[r + dr, c + dc]
+        assert self.REGION[r + dr][c + dc] == "#"
+        self.play_at(
+            self.BLOCKED_AT,
+            self.PRESS,
+            *self.push(direction, RED_ARROW),
+            wall.animate.set_color(RED_ARROW),
+        )
+        self.play_at(
+            self.frame,
+            self.FADE,
+            robot.animate(rate_func=there_and_back).shift(self.zoomed_step(direction) * 0.2),
+        )
+        self.play_at(
+            self.BLOCKED_END - self.PRESS,
+            self.PRESS,
+            Restore(self.keys[direction]),
+            wall.animate.set_color(MUTED),
+        )
 
     def ramp(self, t):
         t = min(t, 1)
@@ -137,7 +201,6 @@ class day_10(Scene):
         walking = UpdateFromAlphaFunc(
             VGroup(robot, trail, letters, *dots),
             advance,
-            run_time=self.STEP_TIME * len(route),
             rate_func=self.ramp,
         )
         return walking, letters
@@ -161,25 +224,26 @@ class day_10(Scene):
         for number, string in zip(numbers, strings):
             number.set_z_index(4).save_state()
             number.move_to(string).set_opacity(0)
-        self.play(
+        self.play_at(
+            self.TOTAL_AT,
+            self.COUNT,
             *(Restore(number) for number in numbers),
-            FadeIn(*marks[1:-2:2], *marks[-2:]),
-            run_time=0.8,
         )
+        self.play_at(self.frame, self.COLOR, FadeIn(*marks[1:-2:2], *marks[-2:]))
 
     def reset(self, strings, icons):
         keys = VGroup(*self.keys.values()).scale(0.8).move_to(RIGHT * self.SMALL_KEYS_X)
-        self.play(
+        self.play_at(
+            self.BACK_AT,
+            self.MOVE,
             FadeOut(*self.trails, *strings, *icons, self.line),
             *(
                 robot.animate.move_to(self.cell(*start))
                 for robot, start in zip(self.robots, self.starts)
             ),
             *(dot.animate.set_opacity(1) for dot in self.dots.values()),
-            run_time=0.7,
+            FadeIn(keys),
         )
-        self.play(FadeIn(keys), run_time=0.4)
-        self.wait(0.3)
 
     def walk_together(self):
         tiles = [[start] for start in self.starts]
@@ -198,7 +262,7 @@ class day_10(Scene):
             trail.set_cap_style(CapStyleType.ROUND)
             trails.add(trail)
         letters = self.text(self.TOGETHER, 60, WHITE)
-        letters.width = VGroup(self.middle, self.sides).width
+        letters.width = VGroup(self.first, self.others).width
         letters.move_to(RIGHT * self.BOARD_X + UP * self.TOTAL_Y).set_opacity(0)
         dots = VGroup(*self.dots.values())
         moving = VGroup(*self.robots, trails, letters, dots)
@@ -224,55 +288,48 @@ class day_10(Scene):
             for k, letter in enumerate(letters):
                 letter.set_opacity(min(1, max(0, (done - k) * 2)))
 
-        for n in range(self.SLOW_STEPS):
+        for n, frame in enumerate(self.CONNECTED_AT):
             key = self.keys[self.TOGETHER[n]]
             pressed = key.copy().scale(0.9)
             pressed[0].set_stroke(WHITE).set_fill(WHITE)
             pressed[1].set_fill(BACKGROUND)
-            self.play(
+            self.play_at(
+                frame,
+                self.CONNECTED_STEP,
                 Transform(key, pressed, rate_func=there_and_back_with_pause),
                 UpdateFromAlphaFunc(
                     moving,
                     lambda _, t, n=n: advance(n + smooth(t), 0.25 * there_and_back(t)),
                     rate_func=linear,
                 ),
-                run_time=0.5,
             )
-            self.wait(0.15)
-        board = VGroup(self.middle, self.sides, *self.robots, trails, letters)
-        self.play(
+
+        board = VGroup(self.first, self.others, *self.robots, trails, letters)
+        self.play_at(
+            self.FINAL_PATH_AT,
+            self.FADE,
             FadeOut(*self.keys.values()),
             board.animate.shift(LEFT * self.BOARD_X),
-            run_time=0.6,
         )
         self.BOARD_X = 0
-        rest = len(self.TOGETHER) - self.SLOW_STEPS
-        self.play(
-            UpdateFromAlphaFunc(moving, lambda _, t: advance(self.SLOW_STEPS + t * rest)),
-            run_time=self.STEP_TIME * rest,
-            rate_func=self.ramp,
-        )
-        self.wait(0.7)
-        length = self.text(f"length: {len(self.TOGETHER)}", 60, WHITE)
-        length[: len("length:")].set_color(MUTED)
-        length.move_to(RIGHT * self.BOARD_X + UP * self.TOTAL_Y)
-        self.play(
-            *(
-                ReplacementTransform(letter, length[k * len(length) // len(letters)].copy())
-                for k, letter in enumerate(letters)
+        shown = len(self.CONNECTED_AT)
+        rest = len(self.TOGETHER) - shown
+        self.play_at(
+            self.frame,
+            self.FINAL_PATH_END - self.frame,
+            UpdateFromAlphaFunc(
+                moving, lambda _, t: advance(shown + t * rest), rate_func=self.ramp
             ),
-            run_time=0.7,
         )
-        self.clear()
-        self.add(self.middle, self.sides, trails, *self.robots, length)
 
     def build(self):
         self.camera.background_color = BACKGROUND
         self.starts, self.robots, self.trails, self.dots = [], [], [], {}
-        self.middle, self.sides = VGroup(), VGroup()
+        self.marks = {}
+        self.first, self.others = VGroup(), VGroup()
         for r, row in enumerate(self.REGION):
             for c, char in enumerate(row):
-                group = self.middle if c in self.MIDDLE else self.sides
+                group = self.first if c in self.FIRST else self.others
                 if char == "@":
                     robot = self.robot(HIGHLIGHTS[len(self.robots)]).shift(self.cell(r, c))
                     self.robots.append(robot.set_z_index(3))
@@ -280,15 +337,17 @@ class day_10(Scene):
                     char = "."
                 mark = self.glyph(char, WHITE if char == "S" else MUTED).shift(self.cell(r, c))
                 group.add(mark)
+                self.marks[r, c] = mark
                 if char == ".":
                     self.dots[r, c] = mark
 
     def construct(self):
         self.build()
-        robot = self.robots[1]
-        zoomed = VGroup(self.middle, robot)
+        robot = self.robots[0]
+        zoomed = VGroup(self.first, robot)
         zoomed.save_state()
-        center = self.cell(3, 9)
+        center = self.cell(3, 3)
+        robot[1].set_color(WHITE)
         zoomed.scale(self.ZOOM, about_point=center).shift(RIGHT * self.ZOOM_X - center)
 
         self.keys = {}
@@ -298,28 +357,32 @@ class day_10(Scene):
             key.save_state()
             self.keys[direction] = key
 
-        self.play(FadeIn(zoomed, *self.keys.values()), run_time=0.5)
-        self.wait(0.4)
-        for direction in self.DEMO:
-            self.press(direction)
-            self.wait(0.1)
-        self.wait(0.3)
-        self.press("L", blocked=True)
-        self.wait(0.6)
+        self.play_at(self.MAP_AT, self.FADE, FadeIn(zoomed, *self.keys.values()))
+        self.play_at(self.YELLOW_AT, self.COLOR, robot[1].animate.set_color(HIGHLIGHTS[0]))
+        for frame, direction in self.MOVES_AT:
+            self.press(frame, direction)
+        self.blocked("L")
 
-        self.play(FadeOut(*self.keys.values()), run_time=0.3)
-        self.play(Restore(zoomed), run_time=0.9)
+        self.play_at(
+            self.ALL_MAPS_AT, self.MOVE, FadeOut(*self.keys.values()), Restore(zoomed)
+        )
         icons = [
             self.robot(color).move_to(RIGHT * self.LIST_X + UP * (1 - n) * self.LIST_GAP)
             for n, color in enumerate(HIGHLIGHTS)
         ]
-        self.play(FadeIn(self.sides, self.robots[0], self.robots[2], *icons), run_time=0.5)
-        self.wait(0.4)
-        walks, strings = zip(*(self.walk(n) for n in range(len(self.robots))))
-        self.play(*walks)
-        self.wait(0.5)
+        self.play_at(
+            self.frame,
+            self.FADE,
+            FadeIn(self.others, *self.robots[1:], *icons),
+        )
+
+        strings = []
+        for n, (start, end) in enumerate(self.PATHS_AT):
+            self.hold_to(start)
+            walking, letters = self.walk(n)
+            self.play_at(start, end - start, walking)
+            strings.append(letters)
         self.total(strings)
-        self.wait(1.5)
         self.reset(strings, icons)
         self.walk_together()
-        self.wait(1.5)
+        self.hold_to(self.END_AT)
